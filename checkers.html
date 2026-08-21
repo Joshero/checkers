@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HTML5 Checkers Game</title>
+    <style>
+      body {
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        background-color: #1e1e24;
+        color: #fff;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        margin: 0;
+      }
+
+      h1 {
+        margin-bottom: 5px;
+        color: #4cc9f0;
+      }
+
+      .status {
+        font-size: 1.2rem;
+        margin-bottom: 15px;
+        font-weight: bold;
+        height: 25px;
+      }
+
+      .board {
+        display: grid;
+        grid-template-columns: repeat(8, 60px);
+        grid-template-rows: repeat(8, 60px);
+        border: 4px solid #333;
+        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+      }
+
+      .square {
+        width: 60px;
+        height: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+
+      .light {
+        background-color: #f0d9b5;
+      }
+
+      .dark {
+        background-color: #b58863;
+      }
+
+      .square.selected {
+        background-color: #7ab3d5 !important;
+      }
+
+      .square.highlighted {
+        background-color: #abdca7 !important;
+        cursor: pointer;
+      }
+
+      .piece {
+        width: 45px;
+        height: 45px;
+        border-radius: 50%;
+        cursor: pointer;
+        box-shadow:
+          inset 0 0 8px rgba(0, 0, 0, 0.6),
+          0 2px 4px rgba(0, 0, 0, 0.4);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: bold;
+        font-size: 1.2rem;
+      }
+
+      .piece.red {
+        background-color: #d90429;
+        border: 2px solid #b3001b;
+      }
+
+      .piece.black {
+        background-color: #2b2d42;
+        border: 2px solid #1a1c29;
+      }
+
+      /* Crown for Kings */
+      .piece.king::after {
+        content: "👑";
+        color: #ffd700;
+        font-size: 1.1rem;
+      }
+
+      .btn {
+        margin-top: 20px;
+        padding: 10px 20px;
+        font-size: 1rem;
+        background-color: #4cc9f0;
+        color: #1e1e24;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        font-weight: bold;
+        transition: background-color 0.2s;
+      }
+
+      .btn:hover {
+        background-color: #3a9fc4;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Checkers</h1>
+    <div class="status" id="status">Red's turn</div>
+
+    <div class="board" id="board"></div>
+
+    <button class="btn" id="resetBtn">Restart Game</button>
+
+    <script>
+      const boardElement = document.getElementById("board");
+      const statusElement = document.getElementById("status");
+      const resetBtn = document.getElementById("resetBtn");
+
+      let turn = "red"; // 'red' or 'black'
+      let selectedPiece = null;
+      let validMoves = [];
+
+      // Represent board: null = empty, {player: 'red'/'black', king: false}
+      let boardState = Array(8)
+        .fill(null)
+        .map(() => Array(8).fill(null));
+
+      function initGame() {
+        turn = "red";
+        selectedPiece = null;
+        validMoves = [];
+        boardState = Array(8)
+          .fill(null)
+          .map(() => Array(8).fill(null));
+
+        // Set up initial standard piece layout
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            if ((r + c) % 2 === 1) {
+              if (r < 3) {
+                boardState[r][c] = { player: "black", king: false };
+              } else if (r > 4) {
+                boardState[r][c] = { player: "red", king: false };
+              }
+            }
+          }
+        }
+        renderBoard();
+      }
+
+      function createBoardDOM() {
+        boardElement.innerHTML = "";
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const square = document.createElement("div");
+            square.classList.add(
+              "square",
+              (r + c) % 2 === 0 ? "light" : "dark",
+            );
+            square.dataset.row = r;
+            square.dataset.col = c;
+            square.addEventListener("click", () => handleSquareClick(r, c));
+            boardElement.appendChild(square);
+          }
+        }
+      }
+
+      function renderBoard() {
+        statusElement.textContent =
+          turn === "red" ? "Red's turn" : "Black's turn";
+
+        // Clear previous UI states
+        document.querySelectorAll(".square").forEach((sq) => {
+          sq.innerHTML = "";
+          sq.classList.remove("selected", "highlighted");
+        });
+
+        // Draw pieces and attach handlers
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const pieceData = boardState[r][c];
+            const square = boardElement.querySelector(
+              `[data-row="${r}"][data-col="${c}"]`,
+            );
+
+            if (pieceData) {
+              const piece = document.createElement("div");
+              piece.classList.add("piece", pieceData.player);
+              if (pieceData.king) piece.classList.add("king");
+
+              square.appendChild(piece);
+            }
+
+            // Highlight selections
+            if (
+              selectedPiece &&
+              selectedPiece.row === r &&
+              selectedPiece.col === c
+            ) {
+              square.classList.add("selected");
+            }
+          }
+        }
+
+        // Highlight moves
+        validMoves.forEach((move) => {
+          const square = boardElement.querySelector(
+            `[data-row="${move.toR}"][data-col="${move.toC}"]`,
+          );
+          if (square) square.classList.add("highlighted");
+        });
+
+        checkGameOver();
+      }
+
+      function handleSquareClick(r, c) {
+        const piece = boardState[r][c];
+
+        // If a move highlight is clicked, execute the move
+        const targetMove = validMoves.find((m) => m.toR === r && m.toC === c);
+        if (targetMove) {
+          executeMove(targetMove);
+          return;
+        }
+
+        // Clicked a friendly piece -> Select it and show moves
+        if (piece && piece.player === turn) {
+          selectedPiece = { row: r, col: c };
+          validMoves = getValidMoves(r, c);
+          renderBoard();
+        } else {
+          // Clicked an invalid area -> clear selection
+          selectedPiece = null;
+          validMoves = [];
+          renderBoard();
+        }
+      }
+
+      function getValidMoves(r, c) {
+        const piece = boardState[r][c];
+        if (!piece) return [];
+
+        const moves = [];
+        // Directions pieces can move: Red moves up (-1), Black moves down (+1). Kings can do both.
+        let rowDirs = [];
+        if (piece.king) rowDirs = [-1, 1];
+        else rowDirs = piece.player === "red" ? [-1] : [1];
+
+        const colDirs = [-1, 1];
+
+        rowDirs.forEach((rd) => {
+          colDirs.forEach((cd) => {
+            const nextR = r + rd;
+            const nextC = c + cd;
+
+            // 1. Regular Diagonal step
+            if (isValidSquare(nextR, nextC)) {
+              if (!boardState[nextR][nextC]) {
+                moves.push({
+                  fromR: r,
+                  fromC: c,
+                  toR: nextR,
+                  toC: nextC,
+                  jump: false,
+                });
+              }
+              // 2. Jump Over Opportunity
+              else if (boardState[nextR][nextC].player !== piece.player) {
+                const jumpR = nextR + rd;
+                const jumpC = nextC + cd;
+                if (isValidSquare(jumpR, jumpC) && !boardState[jumpR][jumpC]) {
+                  moves.push({
+                    fromR: r,
+                    fromC: c,
+                    toR: jumpR,
+                    toC: jumpC,
+                    jump: true,
+                    victimR: nextR,
+                    victimC: nextC,
+                  });
+                }
+              }
+            }
+          });
+        });
+
+        return moves;
+      }
+
+      function executeMove(move) {
+        const piece = boardState[move.fromR][move.fromC];
+
+        // Move piece to new tile
+        boardState[move.toR][move.toC] = piece;
+        boardState[move.fromR][move.fromC] = null;
+
+        // Remove enemy piece if it was a jump
+        if (move.jump) {
+          boardState[move.victimR][move.victimC] = null;
+        }
+
+        // Check for King Promotion
+        if (turn === "red" && move.toR === 0) piece.king = true;
+        if (turn === "black" && move.toR === 7) piece.king = true;
+
+        // Reset state and pass turn
+        selectedPiece = null;
+        validMoves = [];
+        turn = turn === "red" ? "black" : "red";
+        renderBoard();
+      }
+
+      function isValidSquare(r, c) {
+        return r >= 0 && r < 8 && c >= 0 && c < 8;
+      }
+
+      function checkGameOver() {
+        let redPieces = 0;
+        let blackPieces = 0;
+
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            if (boardState[r][c]?.player === "red") redPieces++;
+            if (boardState[r][c]?.player === "black") blackPieces++;
+          }
+        }
+
+        if (redPieces === 0) {
+          statusElement.textContent = "Black Wins the Game! 🏆";
+        } else if (blackPieces === 0) {
+          statusElement.textContent = "Red Wins the Game! 🏆";
+        }
+      }
+
+      resetBtn.addEventListener("click", initGame);
+
+      // Bootstrap Game
+      createBoardDOM();
+      initGame();
+    </script>
+  </body>
+</html>
